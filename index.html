@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendario de Eventos</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="calendar-header">
+                <h1 id="monthYear"></h1>
+                <button class="nav-btn" onclick="previousMonth()">◀ Anterior</button>
+                <button class="nav-btn" onclick="today()">Hoy</button>
+                <button class="nav-btn" onclick="nextMonth()">Siguiente ▶</button>
+            </div>
+        </div>
+        
+        <div class="calendar-grid" id="calendarGrid">
+            <!-- Días de la semana -->
+            <div class="day-header">Dom</div>
+            <div class="day-header">Lun</div>
+            <div class="day-header">Mar</div>
+            <div class="day-header">Mié</div>
+            <div class="day-header">Jue</div>
+            <div class="day-header">Vie</div>
+            <div class="day-header">Sáb</div>
+        </div>
+        
+        <div class="upcoming-section">
+            <h3>Próximos Eventos</h3>
+            <div id="upcomingEvents"></div>
+        </div>
+        
+        <div id="eventList">
+            <h3>Eventos del día seleccionado</h3>
+            <div id="eventsContainer"></div>
+            <button class="btn" onclick="openModal(null)">+ Nuevo Evento</button>
+        </div>
+    </div>
+    
+    <!-- Modal para agregar/editar evento -->
+    <div id="eventModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal()">&times;</span>
+            <h2 id="modalTitle">Nuevo Evento</h2>
+            <form id="eventForm">
+                <div class="form-group">
+                    <label for="eventTitle">Título:</label>
+                    <input type="text" id="eventTitle" required>
+                </div>
+                <div class="form-group">
+                    <label for="eventDate">Fecha:</label>
+                    <input type="date" id="eventDate" required>
+                </div>
+                <div class="form-group">
+                    <label for="eventTime">Hora:</label>
+                    <input type="time" id="eventTime">
+                </div>
+                <div class="form-group">
+                    <label for="eventDesc">Descripción:</label>
+                    <textarea id="eventDesc" rows="4"></textarea>
+                </div>
+                <div style="text-align: right;">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
+                    <button type="submit" class="btn">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let currentDate = new Date();
+        let currentMonth = currentDate.getMonth();
+        let currentYear = currentDate.getFullYear();
+        let selectedDate = null;
+        let events = JSON.parse(localStorage.getItem('calendarEvents')) || {};
+
+        function saveEvents() {
+            localStorage.setItem('calendarEvents', JSON.stringify(events));
+        }
+
+        function renderCalendar() {
+            const firstDay = new Date(currentYear, currentMonth, 1);
+            const lastDay = new Date(currentYear, currentMonth + 1, 0);
+            const startDate = new Date(firstDay);
+            startDate.setDate(startDate.getDate() - firstDay.getDay());
+
+            document.getElementById('monthYear').textContent = 
+                firstDay.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+
+            const grid = document.getElementById('calendarGrid');
+            // Clear day cells
+            while (grid.children.length > 7) {
+                grid.removeChild(grid.lastChild);
+            }
+
+            for (let i = 0; i < 42; i++) {
+                const dayCell = document.createElement('div');
+                dayCell.className = 'day-cell';
+                const date = new Date(startDate);
+                date.setDate(startDate.getDate() + i);
+
+                const dayNum = date.getDate();
+                const isCurrentMonth = date.getMonth() === currentMonth;
+                if (!isCurrentMonth) {
+                    dayCell.classList.add('other-month');
+                }
+
+                const dayKey = date.toISOString().split('T')[0];
+                const dayEvents = events[dayKey] || [];
+
+                dayCell.innerHTML = `
+                    <div class="day-number">${dayNum}</div>
+                    <div class="day-events">${dayEvents.length > 0 ? dayEvents.length + ' evento(s)' : ''}</div>
+                `;
+
+                if (dayEvents.length > 0) {
+                    dayCell.classList.add('has-events');
+                }
+
+                if (dayKey === new Date().toISOString().split('T')[0]) {
+                    dayCell.style.border = '2px solid #ed8936';
+                }
+
+                dayCell.onclick = () => selectDate(date);
+                grid.appendChild(dayCell);
+            }
+        }
+
+        function selectDate(date) {
+            selectedDate = date.toISOString().split('T')[0];
+            document.getElementById('eventDate').value = selectedDate;
+            renderEvents();
+            renderUpcoming();
+        }
+
+        function renderEvents() {
+            const container = document.getElementById('eventsContainer');
+            const dayEvents = events[selectedDate] || [];
+            
+            container.innerHTML = '';
+            if (dayEvents.length === 0) {
+                container.innerHTML = '<p>No hay eventos para esta fecha.</p>';
+                return;
+            }
+
+            dayEvents.forEach((event, index) => {
+                const eventDiv = document.createElement('div');
+                eventDiv.className = 'event-item';
+                eventDiv.innerHTML = `
+                    <div>
+                        <div class="event-title">${event.title}</div>
+                        <div class="event-time">${event.date} ${event.time || ''}</div>
+                        <div style="font-size: 0.9em; color: #666; margin-top: 5px;">${event.desc || ''}</div>
+                    </div>
+                    <button class="delete-btn" onclick="deleteEvent('${selectedDate}', ${index})">Eliminar</button>
+                `;
+                container.appendChild(eventDiv);
+            });
+        }
+
+        function renderUpcoming() {
+            const container = document.getElementById('upcomingEvents');
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const upcoming = [];
+
+            Object.keys(events).forEach(dayKey => {
+                const eventDate = new Date(dayKey + 'T00:00:00');
+                const diffTime = eventDate - today;
+                const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                if (diffDays > 0 && diffDays <= 7) {
+                    upcoming.push(...events[dayKey]);
+                }
+            });
+
+            container.innerHTML = '';
+            if (upcoming.length === 0) {
+                container.innerHTML = '<p>No hay eventos próximos.</p>';
+                return;
+            }
+
+            upcoming.slice(0, 5).forEach(event => {
+                const div = document.createElement('div');
+                div.innerHTML = `<strong>${event.title}</strong> - ${event.date} ${event.time || ''}`;
+                container.appendChild(div);
+            });
+        }
+
+        function previousMonth() {
+            currentMonth--;
+            if (currentMonth < 0) {
+                currentMonth = 11;
+                currentYear--;
+            }
+            renderCalendar();
+        }
+
+        function nextMonth() {
+            currentMonth++;
+            if (currentMonth > 11) {
+                currentMonth = 0;
+                currentYear++;
+            }
+            renderCalendar();
+        }
+
+        function today() {
+            currentDate = new Date();
+            currentMonth = currentDate.getMonth();
+            currentYear = currentDate.getFullYear();
+            renderCalendar();
+            selectDate(currentDate);
+        }
+
+        function openModal(editEvent = null) {
+            const modal = document.getElementById('eventModal');
+            const title = document.getElementById('modalTitle');
+            
+            if (editEvent) {
+                title.textContent = 'Editar Evento';
+                document.getElementById('eventTitle').value = editEvent.title;
+                document.getElementById('eventDate').value = editEvent.date;
+                document.getElementById('eventTime').value = editEvent.time || '';
+                document.getElementById('eventDesc').value = editEvent.desc || '';
+            } else {
+                title.textContent = 'Nuevo Evento';
+                document.getElementById('eventForm').reset();
+                document.getElementById('eventDate').value = selectedDate || '';
+            }
+            modal.style.display = 'block';
+        }
+
+        function closeModal() {
+            document.getElementById('eventModal').style.display = 'none';
+        }
+
+        function deleteEvent(dateKey, index) {
+            if (events[dateKey]) {
+                events[dateKey].splice(index, 1);
+                if (events[dateKey].length === 0) {
+                    delete events[dateKey];
+                }
+                saveEvents();
+                renderEvents();
+                renderCalendar();
+                renderUpcoming();
+            }
+        }
+
+        // Event form submit
+        document.getElementById('eventForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const newEvent = {
+                title: document.getElementById('eventTitle').value,
+                date: document.getElementById('eventDate').value,
+                time: document.getElementById('eventTime').value,
+                desc: document.getElementById('eventDesc').value
+            };
+
+            if (!events[newEvent.date]) {
+                events[newEvent.date] = [];
+            }
+            events[newEvent.date].push(newEvent);
+            saveEvents();
+            closeModal();
+            renderCalendar();
+            renderEvents();
+            renderUpcoming();
+        });
+
+        // Close modal on outside click
+        window.onclick = function(event) {
+            const modal = document.getElementById('eventModal');
+            if (event.target == modal) {
+                closeModal();
+            }
+        }
+
+        // Initialize
+        renderCalendar();
+        today();
+        renderUpcoming();
+    </script>
+</body>
+</html>
